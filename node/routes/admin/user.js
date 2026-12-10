@@ -34,7 +34,7 @@ router.route('/users')
 
   user.save(function(err) {
     if (err)
-      res.send(err);
+      return res.send(err);
     
     res.json({ message: 'User created!' });
   });
@@ -48,7 +48,7 @@ router.route('/users')
 
   User.find( {}, 'username email name roles', function(err, users) {
     if (err)
-      res.send(err);
+      return res.send(err);
     
     res.json({ data :users});
   });
@@ -64,13 +64,13 @@ router.route('/users/:user_id')
   console.log("Get(2) Request for Data Table made with data: ", req.query);
   User.findById(req.params.user_id, function(err, user) {
     if (err)
-      res.send(err);
+      return res.send(err);
     res.json(user);
   });
 })
 
 // update the user with this id
-.put(function(req, res) {
+.put(function(req, res, next) {
 	console.log("Put(3) Request for Data Table made with data: ", req.params, req.body);
 
 	var obj = req.body.data;
@@ -84,7 +84,7 @@ router.route('/users/:user_id')
 		{ new: true },
 		function(err, obj) {
 			if (err) {
-				next(err);
+				return next(err);
 			}
 			res.json({ "message": 'User updated!', "result" :200, "row" : obj});
 		}
@@ -97,7 +97,7 @@ router.route('/users/:user_id')
     _id: req.params.user_id
   }, function(err, user) {
     if (err)
-      res.send(err);
+      return res.send(err);
     
     res.json({ message: 'Successfully deleted' });
   });

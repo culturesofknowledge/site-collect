@@ -88,7 +88,7 @@ function runUpload(req, res, next, done) {
 			// Start a transcation
 			function( callbackDone ) {
 				client.query('BEGIN', function(err) {
-					callbackDone();
+					callbackDone(err);
 				});
 			},
 
@@ -245,7 +245,7 @@ function dofindUpload(uuid, callback) {
 	           //Check that an upload was found
 	    if (!upload) {
 	      console.log("log: dofindUpload -1",uuid);
-	      callback(new Error('No upload with uuid '+uuid+' found.'));
+	      return callback(new Error('No upload with uuid '+uuid+' found.'));
 	    }
 	    console.log("log: dofindUpload -2",uuid);
 	    callback(null, upload);
@@ -521,7 +521,7 @@ global.doGetPersonId = function(table, data, callback) {
   .toQuery();
   
   client.query( q , function(error, result) {
-    if(error) { callback(error); }
+    if(error) { return callback(error); }
     console.log('doGetPersonId ',result.rows.length + ' person_id rows were received');
     if (result.rows.length < 1) {
       data.person_id = null;

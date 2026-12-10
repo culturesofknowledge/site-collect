@@ -19,13 +19,10 @@ var userHelper = {
             return false;
         }
 
-        for( var role in roles ) {
-            if( !(role in session.user.roles) ) {
-                return false;
-            }
-        }
-
-        return true;
+        // Every one of the given roles must be among the user's roles.
+        return roles.every( function( role ) {
+            return session.user.roles.indexOf( role ) !== -1;
+        } );
     }
 };
 

@@ -174,10 +174,14 @@ doQueryRepo = function(data , callback){
   var query = client.query( q , [b]);
 
   query.then(function(result, s) {
+      client.end();
       data.datarows  = result.rows;
       console.log("\ndoQueryRepo-14 result.rows b4 doQueryLocalRepo " , data.datarows , "\n");
       doQueryLocalRepo(data, callback);
-    }, callback);
+    }, function(err) {
+      client.end();
+      callback(err);
+    });
 };
 
 doQueryLocalRepo =  function(data, callback ) {

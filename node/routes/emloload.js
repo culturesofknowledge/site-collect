@@ -33,7 +33,49 @@ router.post('/flush/:upload_uuid', function(req, res, next) {
   doSeries(req, res, next);
 });      
 
+// Uploads run one at a time. The upload helpers (here, in workload.js and in
+// emloload.inc/record.inc.js) all use the global `client`, so a second upload
+// starting while one is running would replace its connection and mix the two
+// transactions. Each upload waits in this queue until the previous one has
+// committed or rolled back.
+var uploadQueue = [];
+var uploadRunning = false;
+
 global.doSeries = function(req, res, next) {
+	uploadQueue.push({ req: req, res: res, next: next });
+	if (uploadRunning) {
+		console.log("log: upload queued behind a running upload; waiting:", uploadQueue.length);
+	}
+	runNextUpload();
+};
+
+function runNextUpload() {
+	if (uploadRunning || uploadQueue.length === 0) {
+		return;
+	}
+	uploadRunning = true;
+
+	var job = uploadQueue.shift();
+	var released = false;
+	function release() {
+		if (released) {
+			return;
+		}
+		released = true;
+		uploadRunning = false;
+		runNextUpload();
+	}
+
+	try {
+		runUpload(job.req, job.res, job.next, release);
+	}
+	catch (err) {
+		release();
+		job.next(err);
+	}
+}
+
+function runUpload(req, res, next, done) {
 	var locals = { "upload_uuid" : req.params.upload_uuid};
 
 	client = new pg.Client(config.conString);
@@ -147,7 +189,8 @@ global.doSeries = function(req, res, next) {
 				console.log("log: ROLLED BACK POSTGRES.");
 				console.error( errorString );
 				client.end();
-					
+				done();
+
 				if (req.xhr) {
 				    res.status(500).send({"error": errorString});
 				    return;
@@ -162,6 +205,8 @@ global.doSeries = function(req, res, next) {
 			        if(err) {
                         var errorString = "UPLOAD ERROR <br/><hr/>" + err.detail;
                         console.log(err)
+                        client.end();
+                        done();
 
                         if (req.xhr) {
                             res.status(500).send({"error": errorString});
@@ -176,6 +221,7 @@ global.doSeries = function(req, res, next) {
                         console.log('doSeries finished\n', locals.mapping.collection.modelName);
 
                         client.end();
+                        done();
 
                         res.json({"status": "done", "data": locals.upload});
 				    }
@@ -184,7 +230,7 @@ global.doSeries = function(req, res, next) {
 
 	    }
 	);
-};
+}
 
 function dofindUpload(uuid, callback) {
   //

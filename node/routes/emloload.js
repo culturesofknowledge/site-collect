@@ -231,7 +231,7 @@ function dofindUploadPG(uuid, callback) {
   query.then(function(r, s) {
     console.log("log: dofindUploadPG  -- " ,r.rowCount + ' rows were received');
     callback(null, r);
-    });
+    }, callback);
   
 }
 
@@ -270,7 +270,7 @@ function doinsertUpload(data, callback) {
       console.log("log: doinsertUpload row insert Responded with " , result , "\n");
       pgUploadId = result.rows[0].upload_id;
       callback(null, pgUploadId);
-    });
+    }, callback);
   } else {
     console.log('upload for update \n',obj);
     pgUploadId = data.result.rows[0].upload_id;
@@ -287,7 +287,7 @@ function doinsertUpload(data, callback) {
     query.then(function(result, s) {
       console.log("log: doupsertUpload end update Responded with " , result , "\n");
       callback(null, pgUploadId)
-    });
+    }, callback);
   }
   //dofindWorkbyUpload(req, res);  // this moved to insert/update
 }
@@ -530,7 +530,7 @@ global.doCleanupLocations = function( uploadId, callbackComplete ) {
                 query.then(function(result, s) {
                     result.rows.forEach(function(s) { links.push(s.location_id) });
                   callbackDone();
-                });
+                }, callbackDone);
 
             },
             function( callbackDone ) {
@@ -546,7 +546,7 @@ global.doCleanupLocations = function( uploadId, callbackComplete ) {
                 query.then(function(result, s) {
                     result.rows.forEach(function(s) { links.push(s.location_id) });
                   callbackDone();
-                });
+                }, callbackDone);
 
             },
             function( callbackDone ) {
@@ -562,7 +562,7 @@ global.doCleanupLocations = function( uploadId, callbackComplete ) {
                 query.then(function(result, s) {
                     result.rows.forEach(function(s) { links.push(s.location_id) });
                   callbackDone();
-                });
+                }, callbackDone);
 
             }
         ],
@@ -606,7 +606,7 @@ global.doCleanupPeople = function( uploadId, callbackComplete ) {
                 query.then(function(result, s) {
                   result.rows.forEach(function(s) { links.push(s[mainField])});
                   callbackDone();
-                });
+                }, callbackDone);
 
         },
         function( error ) {
@@ -663,16 +663,16 @@ global.doCleanupObjects = function( linksUnique, mainTable, mainField, upload_id
                         query.then(function(result, s) {
                             console.log("Finished row " + id, result.rowCount);
                             callbackDone();
-                                });
+                                }, callbackDone);
                     }
                     else {
                         callbackDone();
                     }
                 },
-                function() {
-                    callbackComplete();
+                function( error ) {
+                    callbackComplete( error );
                 });
-        });
+        }, callbackComplete);
 };
 
 var workNumericFlds = [

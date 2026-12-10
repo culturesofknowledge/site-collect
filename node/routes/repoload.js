@@ -177,7 +177,7 @@ doQueryRepo = function(data , callback){
       data.datarows  = result.rows;
       console.log("\ndoQueryRepo-14 result.rows b4 doQueryLocalRepo " , data.datarows , "\n");
       doQueryLocalRepo(data, callback);
-    });
+    }, callback);
 };
 
 doQueryLocalRepo =  function(data, callback ) {

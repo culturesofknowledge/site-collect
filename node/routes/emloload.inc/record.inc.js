@@ -181,6 +181,9 @@ doInsertTable = function(table, data, callback) {
               }
 
         const res = client.query(collect_work_id_query).then(function(collect_work){
+        if (collect_work.rows.length < 1) {
+          return callback(new Error('No cofk_collect_work row for upload_id ' + data.upload_id + ', iwork_id ' + data.iwork_id));
+        }
         data.iwork_id = collect_work.rows[0].id;
 
         var q = table
@@ -193,9 +196,9 @@ doInsertTable = function(table, data, callback) {
         var query = client.query( q );
         query.then(function(result, s) {
           callback(null, result);
-        });
+        }, callback);
 
-        });
+        }, callback);
     }
     else {
         var q = table
@@ -208,7 +211,7 @@ doInsertTable = function(table, data, callback) {
         var query = client.query( q );
         query.then(function(result, s) {
           callback(null, result);
-        });
+        }, callback);
 
     }
 
@@ -229,7 +232,7 @@ doDeleteTable = function(table, data, callback) {
     query.then(function(result, s) {
       console.log("log: do delete row count =", result.rowCount , "\n");
       callback(null, result);
-    });
+    }, callback);
   } else {
     callback();
   }
@@ -251,7 +254,7 @@ doUpdateTable = function(table, data, callback) {
       console.log("log: doUpdateTable query end Responded with ", result.rowCount);
         }
         callback(null, result);
-    });
+    }, callback);
 };
 
 module.exports = doRecord;

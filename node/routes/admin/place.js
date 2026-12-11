@@ -139,7 +139,7 @@ router.route('/placetables')
     function(err, data) {
       if (err) {
         console.log("error with data -err",err," -data ",data);
-        res.send(err);
+        return res.send(err);
       }
       
       console.log("if error fire up",data);
@@ -175,7 +175,7 @@ router.route('/places/:id')
 })
 
 // update the data with this id
-.put(function(req, res) {
+.put(function(req, res, next) {
   console.log("Put(3) Request for Data Table made with data: ", req.params, req.body);
   var obj = req.body.data;
   obj.updated = new Date();
@@ -185,7 +185,7 @@ router.route('/places/:id')
     { $set: obj },
     { new: true },
     function(err, obj) {
-      if (err) next(err);
+      if (err) { return next(err); }
       res.json({ "message": 'Place updated!', "result" :200, "data" : obj});
     }
   );
@@ -197,7 +197,7 @@ router.route('/places/:id')
     { _id: req.params.id },
     function(err, data) {
       if (err)
-        res.send(err);    
+        return res.send(err);    
       res.json({ message: 'Successfully deleted' });
     }
   );

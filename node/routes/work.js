@@ -405,7 +405,7 @@ doAttach = function(req, res) {
 };
 
 // POST Person form
-doPersonSave = function(req, res) {
+doPersonSave = function(req, res, again) {
   console.log("log: Enter doAttachPerson");
   console.log("log: Person ",req.body.itemID);
   console.log("log: Person ",req.body.itemData);
@@ -416,13 +416,24 @@ doPersonSave = function(req, res) {
     req.body.itemData,
     {upsert:true},
     function (err, item) {
-      onItemSave (req, res, err, item);
+        // Logic to try again if first attempt returns empty was put in
+        if(item === null)   {
+            if(!again)  {
+                doPersonSave(req, res, true);
+            }
+            else {
+                res.json({"status":"error", "data":"Couldn't find person with iperson id: " + req.body.itemID});
+            }
+        }
+        else {
+              onItemSave (req, res, err, item);
+        }
     }
   );
 };
 
 // POST Place form
-doPlaceSave = function(req, res) {
+doPlaceSave = function(req, res, again) {
   console.log("log: Enter doAttachPlace");
   console.log("log: Place ",req.body.itemID);
   console.log("log: Place ",req.body.itemData);
@@ -433,15 +444,26 @@ doPlaceSave = function(req, res) {
     req.body.itemData,
     {upsert:true},
     function (err, item) {
-      onItemSave (req, res, err, item);
+        // Logic to try again if first attempt returns empty was put in
+      if(item === null)   {
+            if(!again)  {
+                doPlaceSave(req, res, true);
+            }
+            else {
+                res.json({"status":"error", "data":"Couldn't find place with location id: " + req.body.itemID});
+            }
+      }
+      else {
+        onItemSave (req, res, err, item);
+      }
     }
   );
 };
 
 var onItemSave = function(req, res, err, item) {
   console.log("log: Enter onItemSave");
-  console.log(item);
-  console.log(req.body);
+  //console.log(item);
+  //console.log(req.body);
   var qstring = '';
   if(err){
     console.log(err);
@@ -462,8 +484,8 @@ var onItemSave = function(req, res, err, item) {
 
 var doWorkSave = function(req, res, err, item) {
   console.log("log: Enter doWorkSave");
-  console.log(item);
-  console.log(req.body);
+  //console.log(item);
+  //console.log(req.body);
   Work.findById( 
     req.body.workID,
     req.body.data,
@@ -571,46 +593,6 @@ router.delete('/:workID/:itemSelector/:itemID/delete', function(req, res) {
   );
 });
     
-// POST work remove Person
-router.post('/:id/person/delete', function(req, res) {
-  console.log("log: Post delete manifestation");
-  console.log(req.body);
-  if (req.body.workID && req.body.personID) {
-      Workreq.body.workID,
-      req.body.selector,
-      Work.save(
-        function (err, data) {
-          if(err){
-            console.log(err);
-            res.json({"status":"delete error", "data":"Doing Nothing"});
-          }
-          console.log("log: data id " + data._id + " deleted");
-          res.json({"status":"deleted", "data":"Doing Nothing"});
-        }
-    );
-  }
-});
-
-// POST work remove Item
-router.post('/:id/item/delete', function(req, res) {
-  console.log("log: Post delete item");
-  console.log(req.body);
-  if (req.body.workID && req.body.itemID) {
-    Workreq.body.workID,
-    req.body.selector,
-    Work.save(
-      function (err, data) {
-        if(err){
-          console.log(err);
-          res.json({"status":"delete error", "data":data});
-          }
-          console.log("log: data id " + data._id + " deleted");
-          res.json({"status":"deleted", "data":data});
-        }
-          );
-      }
-});
-
 // GET Manifestations by upload and workID
 // on routes that end in /manifestation/:work_id
 // ----------------------------------------------------
@@ -686,17 +668,22 @@ router.route('/work/:work_id/manifestation')
     } else {
       //TODO  call edit work from here 
       console.log("log: repository add test 1",req.body.data.repository_id);
-      if ( req.body.data.repository_id ) {
-        console.log("log: repository add test 2",req.body.data.repository_id);
-        doRepositorySave(req, res);
+      if ( !req.body.data.repository_id ) {
+        return res.json({ message: 'manifestation created!' });
       }
-      res.json({ message: 'manifestation created!' });
+      console.log("log: repository add test 2",req.body.data.repository_id);
+      doRepositorySave(req, function(err) {
+        if (err) {
+          return res.json({ message: 'manifestation repo error', error: 'Saving the repository failed', data: err });
+        }
+        res.json({ message: 'manifestation created!' });
+      });
     }
   });
 })
 
-// POST Repository form
-doRepositorySave = function(req, res) {
+// Save the manifestation's repository for the upload, then call callback(err, item)
+doRepositorySave = function(req, callback) {
   console.log("log: Enter doRepositorySave");
   var theId = new ObjectId(req.body.data.upload_uuid);
   
@@ -719,11 +706,8 @@ doRepositorySave = function(req, res) {
     req.body.itemData,
     {upsert:true},
     function (err, item) {
-      if (err) res.json({ message: 'manifestation repo error', data: err });
-   
       console.log("log: repository save test 3",req.body.data.repository_id);
-      return;
-      res.json({ "message": "manifestation repo saved ", "data" : item });
+      callback(err, item);
     }
   );
   
@@ -815,11 +799,16 @@ router.route('/work/:work_id/manifestation/:man_id')
         res.json({ "message": 'manifestation update error', "data": err });
       } else {
           console.log("log: repository save test 1",req.body.data.repository_id);
-        if ( req.body.data.repository_id ) {
-          console.log("log: repository save test 2",req.body.data.repository_id);
-          doRepositorySave(req, res);
+        if ( !req.body.data.repository_id ) {
+          return res.json({ "message": 'manifestation updated!', "result" :200, "row" : obj});
         }
-        res.json({ "message": 'manifestation updated!', "result" :200, "row" : obj});
+        console.log("log: repository save test 2",req.body.data.repository_id);
+        doRepositorySave(req, function(err) {
+          if (err) {
+            return res.json({ "message": 'manifestation repo error', "error": 'Saving the repository failed', "data": err });
+          }
+          res.json({ "message": 'manifestation updated!', "result" :200, "row" : obj});
+        });
       }
     }
   );

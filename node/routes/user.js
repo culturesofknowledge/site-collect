@@ -21,7 +21,7 @@ router.use(function(req, res, next) {
 router.get('/login', function (req, res) {
 
   if( userHelper.loggedIn( req.session ) ) {
-    res.redirect( '/user/' );
+    return res.redirect( '/user/' );
   }
 
   //req.session.loggedIn = false;

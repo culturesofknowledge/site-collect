@@ -33,7 +33,49 @@ router.post('/flush/:upload_uuid', function(req, res, next) {
   doSeries(req, res, next);
 });      
 
+// Uploads run one at a time. The upload helpers (here, in workload.js and in
+// emloload.inc/record.inc.js) all use the global `client`, so a second upload
+// starting while one is running would replace its connection and mix the two
+// transactions. Each upload waits in this queue until the previous one has
+// committed or rolled back.
+var uploadQueue = [];
+var uploadRunning = false;
+
 global.doSeries = function(req, res, next) {
+	uploadQueue.push({ req: req, res: res, next: next });
+	if (uploadRunning) {
+		console.log("log: upload queued behind a running upload; waiting:", uploadQueue.length);
+	}
+	runNextUpload();
+};
+
+function runNextUpload() {
+	if (uploadRunning || uploadQueue.length === 0) {
+		return;
+	}
+	uploadRunning = true;
+
+	var job = uploadQueue.shift();
+	var released = false;
+	function release() {
+		if (released) {
+			return;
+		}
+		released = true;
+		uploadRunning = false;
+		runNextUpload();
+	}
+
+	try {
+		runUpload(job.req, job.res, job.next, release);
+	}
+	catch (err) {
+		release();
+		job.next(err);
+	}
+}
+
+function runUpload(req, res, next, done) {
 	var locals = { "upload_uuid" : req.params.upload_uuid};
 
 	client = new pg.Client(config.conString);
@@ -46,7 +88,7 @@ global.doSeries = function(req, res, next) {
 			// Start a transcation
 			function( callbackDone ) {
 				client.query('BEGIN', function(err) {
-					callbackDone();
+					callbackDone(err);
 				});
 			},
 
@@ -147,7 +189,8 @@ global.doSeries = function(req, res, next) {
 				console.log("log: ROLLED BACK POSTGRES.");
 				console.error( errorString );
 				client.end();
-					
+				done();
+
 				if (req.xhr) {
 				    res.status(500).send({"error": errorString});
 				    return;
@@ -158,19 +201,36 @@ global.doSeries = function(req, res, next) {
 			    });
 		    }
 		    else {
-			    client.query('COMMIT', function() {
+			    client.query('COMMIT', function(err) {
+			        if(err) {
+                        var errorString = "UPLOAD ERROR <br/><hr/>" + err.detail;
+                        console.log(err)
+                        client.end();
+                        done();
 
-				    console.log("log: COMMITTED POSTGRES.");
-				    console.log('doSeries finished\n', locals.mapping.collection.modelName);
-				    client.end();
+                        if (req.xhr) {
+                            res.status(500).send({"error": errorString});
+                            return;
+                        }
+                        else {
+                            return next(err);
+                        }
+			        }
+			        else {
+                        console.log("log: COMMITTED POSTGRES.");
+                        console.log('doSeries finished\n', locals.mapping.collection.modelName);
 
-				    res.json({"status": "done", "data": locals.upload});
+                        client.end();
+                        done();
+
+                        res.json({"status": "done", "data": locals.upload});
+				    }
 			    });
 		    }
 
 	    }
 	);
-};
+}
 
 function dofindUpload(uuid, callback) {
   //
@@ -185,7 +245,7 @@ function dofindUpload(uuid, callback) {
 	           //Check that an upload was found
 	    if (!upload) {
 	      console.log("log: dofindUpload -1",uuid);
-	      callback(new Error('No upload with uuid '+uuid+' found.'));
+	      return callback(new Error('No upload with uuid '+uuid+' found.'));
 	    }
 	    console.log("log: dofindUpload -2",uuid);
 	    callback(null, upload);
@@ -213,26 +273,11 @@ function dofindUploadPG(uuid, callback) {
   //query is parameterized by default
   var query = client.query( q );
   var rows = []; //example1. method
-  
-  query.on('error', function(error) {
-    //handle the error
-    callback(error);
-  });
-  
-  query.on("row", function (row, result) {
-    //fired once for each row returned
-    rows.push(row);     //example1. method
-    result.addRow(row); //example2. method
-  });
-  
-  query.on("end", function (result) {
-    //fired once and only once, after the last row has been returned and after all 'row' events are emitted
-    //in this example, the 'rows' array now contains an ordered set of all the rows which we received from postgres
-    console.log("log: dofindUploadPG  -- " ,result.rowCount + ' rows were received');
-    //console.log("\ndofindUploadPG  --rows: " , rows );
-    //client.end();
-    callback(null, result);
-  }); 
+
+  query.then(function(r, s) {
+    console.log("log: dofindUploadPG  -- " ,r.rowCount + ' rows were received');
+    callback(null, r);
+    }, callback);
   
 }
 
@@ -265,17 +310,13 @@ function doinsertUpload(data, callback) {
     .toQuery();
     
     console.log("log: query :",q);
-    client.query( q )
-    .on('error', function(error) {
-      //handle the error
-      console.log("log: doinsertUpload row insert error " , error , "\n");
-      callback(error);
-    })
-    .on('row', function (row) {
-      console.log("log: doinsertUpload row insert Responded with " , row , "\n");
-      pgUploadId = row.upload_id;
+    var query = client.query( q );
+
+    query.then(function(result, s) {
+      console.log("log: doinsertUpload row insert Responded with " , result , "\n");
+      pgUploadId = result.rows[0].upload_id;
       callback(null, pgUploadId);
-    });
+    }, callback);
   } else {
     console.log('upload for update \n',obj);
     pgUploadId = data.result.rows[0].upload_id;
@@ -288,19 +329,11 @@ function doinsertUpload(data, callback) {
     //query is parameterized by default
     console.log("log: query :",q); 
     var query = client.query( q );
-    query.on('error', function(error) {
-      //handle the error
-      console.log("log: doupsertUpload row update error " , error , "\n");
-      callback(error);
-    });
-    query.on("row", function (row, result) {
-      console.log("log: doupsertUpload2 query on " , row," \nresult", result , "\n");
-      result.addRow(row);
-    });    
-    query.on("end", function (result) {
+
+    query.then(function(result, s) {
       console.log("log: doupsertUpload end update Responded with " , result , "\n");
-      callback(null, pgUploadId);
-    }); 
+      callback(null, pgUploadId)
+    }, callback);
   }
   //dofindWorkbyUpload(req, res);  // this moved to insert/update
 }
@@ -488,7 +521,7 @@ global.doGetPersonId = function(table, data, callback) {
   .toQuery();
   
   client.query( q , function(error, result) {
-    if(error) { callback(error); }
+    if(error) { return callback(error); }
     console.log('doGetPersonId ',result.rows.length + ' person_id rows were received');
     if (result.rows.length < 1) {
       data.person_id = null;
@@ -529,31 +562,38 @@ global.doCleanupLocations = function( uploadId, callbackComplete ) {
 
     async.series(
         [
-            // First get a list of all locations we link to.
+
             function( callbackDone ) {
-                // Work's destination and origin
-                var q = mm.cofk_collect_work
-                    .select( mm.cofk_collect_work.origin_id, mm.cofk_collect_work.destination_id )
+                // Destinations
+                var q = mm.cofk_collect_destination_of_work
+                    .select( mm.cofk_collect_destination_of_work.location_id )
                     .where(
-                    mm.cofk_collect_work.upload_id.equals( uploadId )
-                    )
+                    mm.cofk_collect_destination_of_work.upload_id.equals( uploadId )
+                )
                     .toQuery();
 
-                client.query( q )
-                    .on("row", function( row ) {
-                        if (row.origin_id) {
-                            links.push(row.origin_id);
-                        }
-                        if( row.destination_id ) {
-                            links.push(row.destination_id);
-                        }
-                    })
-                    .on("error", function (error) {
-                        callbackDone(error);
-                    })
-                    .on("end", function () {
-                        callbackDone();
-                    })
+                var query = client.query( q );
+                query.then(function(result, s) {
+                    result.rows.forEach(function(s) { links.push(s.location_id) });
+                  callbackDone();
+                }, callbackDone);
+
+            },
+            function( callbackDone ) {
+                // Origins
+                var q = mm.cofk_collect_origin_of_work
+                    .select( mm.cofk_collect_origin_of_work.location_id )
+                    .where(
+                    mm.cofk_collect_origin_of_work.upload_id.equals( uploadId )
+                )
+                    .toQuery();
+
+                var query = client.query( q );
+                query.then(function(result, s) {
+                    result.rows.forEach(function(s) { links.push(s.location_id) });
+                  callbackDone();
+                }, callbackDone);
+
             },
             function( callbackDone ) {
                 // Locations mentioned
@@ -564,20 +604,15 @@ global.doCleanupLocations = function( uploadId, callbackComplete ) {
                 )
                     .toQuery();
 
-                client.query( q )
-                    .on("row", function( row ) {
-                        links.push( row.location_id )
-                    })
-                    .on("error", function (error) {
-                        callbackDone(error);
-                    })
-                    .on("end", function () {
-                        callbackDone();
-                    })
+                var query = client.query( q );
+                query.then(function(result, s) {
+                    result.rows.forEach(function(s) { links.push(s.location_id) });
+                  callbackDone();
+                }, callbackDone);
+
             }
         ],
         function( error ) {
-
             if (!error) {
                 doCleanupObjects( _.uniq( links ), cofk_collect_location, "location_id", uploadId, function( error ) {
                     callbackComplete( error );
@@ -613,16 +648,12 @@ global.doCleanupPeople = function( uploadId, callbackComplete ) {
             )
                 .toQuery();
 
-            client.query( q )
-                .on("row", function( row ) {
-                    links.push( row[mainField] )
-                })
-                .on("error", function (error) {
-                    callbackDone(error);
-                })
-                .on("end", function () {
-                    callbackDone();
-                })
+                var query = client.query( q );
+                query.then(function(result, s) {
+                  result.rows.forEach(function(s) { links.push(s[mainField])});
+                  callbackDone();
+                }, callbackDone);
+
         },
         function( error ) {
             if (!error) {
@@ -647,60 +678,47 @@ global.doCleanupObjects = function( linksUnique, mainTable, mainField, upload_id
     // Now get the list of objects in this upload
     //
     var q = mainTable
-        .select( mainTable[mainField] )
+        //.select( mainTable[mainField] )
+        .select( 'id' )
         .where(
         mainTable.upload_id.equals( upload_id )
         )
         .toQuery();
 
     var ids = [];
-    client.query( q )
-        .on("row", function( data ) {
-            ids.push( data[mainField] );
-        })
-        .on("error", function (error) {
-            callbackComplete(error);
-        })
-        .on("end", function () {
-            async.eachSeries(
-                _.uniq( ids ),
+
+    var query = client.query( q );
+    query.then(function(result, s) {
+      async.eachSeries(
+                _.uniq( result.rows.map(function(s) { return s['id']})),
                 function( id, callbackDone ) {
                     if( linksUnique.indexOf( id, 0 ) === -1 ) {
                         // Not found, we need to remove this row from mainTable
                         console.log("Delete row " + id);
-                        var q = mainTable
-                            .delete(  )
-                            .where(
-                                mainTable.upload_id.equals( upload_id )
-                            )
-                            .and (
-                                mainTable[mainField].equals( id )
-                            )
-                            .toQuery();
 
-	                    // For some reason I got a problem with callbackDone() being called by both "end" and "error"
-	                    // (which is supposed to be impossible), I think there may have been a timing issue... somehow, breaking an already ended query...
-	                    // Anyway, making this async seriel seems to have fixed the problem...
-                        client.query( q )
-                            .on("error", function (error) {
-		                        console.log("Error on row " + id);
-                                callbackDone(error);
-                            })
-                            .on("end", function () {
-		                        console.log("Finished row " + id);
-		                        callbackDone();
-                            });
+                        const delete_query = {
+                          text: 'DELETE FROM ' + mainTable._name + ' WHERE upload_id=$1 AND id=$2',
+                          values: [upload_id, id],
+                        }
+
+
+                        // For some reason I got a problem with callbackDone() being called by both "end" and "error"
+                        // (which is supposed to be impossible), I think there may have been a timing issue... somehow, breaking an already ended query...
+                        // Anyway, making this async seriel seems to have fixed the problem...
+                        var query = client.query( delete_query );
+                        query.then(function(result, s) {
+                            console.log("Finished row " + id, result.rowCount);
+                            callbackDone();
+                                }, callbackDone);
                     }
                     else {
                         callbackDone();
                     }
                 },
-                function() {
-                    callbackComplete();
+                function( error ) {
+                    callbackComplete( error );
                 });
-        });
-
-    //callbackComplete( null );
+        }, callbackComplete);
 };
 
 var workNumericFlds = [

@@ -114,7 +114,7 @@ router.route('/repos/:repo_id')
 })
 
 // update the repo with this id
-.put(function(req, res) {
+.put(function(req, res, next) {
   console.log("Put(3) Request for Data Table made with data: ", req.params, req.body);
   var obj = req.body.data;
   obj.updated = new Date();
@@ -125,7 +125,7 @@ router.route('/repos/:repo_id')
     { new: true },
     function(err, obj) {
       if (err) {
-        next(err);
+        return next(err);
       } else {
         res.json({ "message": 'Success updated!', "result" :200, "row" : obj});
       }

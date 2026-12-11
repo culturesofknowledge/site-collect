@@ -109,7 +109,7 @@ router.route('/persontables')
      null,
      function(err, data) {
      if (err)
-   res.send(err);
+   return res.send(err);
    res.json({ data :data});
      }
    );
@@ -151,7 +151,7 @@ router.route('/persontables')
     function(err, data) {
       if (err) {
         console.log("error with data -err",err," -data ",data);
-        res.send(err);
+        return res.send(err);
       }
       
       console.log("if error fire up",data);
@@ -197,7 +197,7 @@ router.route('/persons/:id')
     { $set: obj },
     { new: true },
     function(err, obj) {
-      if (err) next(err);
+      if (err) { return next(err); }
       res.json({ "message": 'Person updated!', "result" :200, "data" : obj});
     }
   );
@@ -209,7 +209,7 @@ router.route('/persons/:id')
     { _id: req.params.id },
     function(err /*, data*/) {
       if (err)
-        res.send(err);    
+        return res.send(err);    
       res.json({ message: 'Successfully deleted' });
     }
   );

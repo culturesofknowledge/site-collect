@@ -171,23 +171,50 @@ doUpsertTable = function(table, data, callback) {
 
 doInsertTable = function(table, data, callback) {
 
-  var q = table
-  .insert(data)
-  .returning(table.star())
-  .toQuery();
+    // If we're about to create a manifestation we have to update
+    // the work id, so nest the insert into a get query that establishes
+    // the real primary key of the work
+    if(data.upload_id && data.iwork_id) {
+        const collect_work_id_query = {
+              text: 'SELECT id FROM cofk_collect_work WHERE upload_id=$1 AND iwork_id=$2',
+              values: [data.upload_id, data.iwork_id],
+              }
 
-  //console.log("\nlog: query :",q);
+        const res = client.query(collect_work_id_query).then(function(collect_work){
+        if (collect_work.rows.length < 1) {
+          return callback(new Error('No cofk_collect_work row for upload_id ' + data.upload_id + ', iwork_id ' + data.iwork_id));
+        }
+        data.iwork_id = collect_work.rows[0].id;
 
-  client.query( q )
-  .on('row', function (row, result) {
-  })
-  .on("error", function (error) {
-    console.log("log: do insert row " , error , "\n");
-    callback(error);
-  })
-  .on("end", function (result) {
-    callback(null, result);
-  });
+        var q = table
+          .insert(data)
+          .returning(table.star())
+          .toQuery();
+
+        //console.log("\nlog: query :",q);
+
+        var query = client.query( q );
+        query.then(function(result, s) {
+          callback(null, result);
+        }, callback);
+
+        }, callback);
+    }
+    else {
+        var q = table
+          .insert(data)
+          .returning(table.star())
+          .toQuery();
+
+        //console.log("\nlog: query :",q);
+
+        var query = client.query( q );
+        query.then(function(result, s) {
+          callback(null, result);
+        }, callback);
+
+    }
+
 };
 
 doDeleteTable = function(table, data, callback) {
@@ -201,17 +228,11 @@ doDeleteTable = function(table, data, callback) {
 
     //console.log("log: query :",q);
 
-    client.query( q )
-    .on('row', function (row, result) {
-    })
-    .on("error", function (error) {
-      console.log("log: do delete row " , error , "\n");
-      callback(error);
-    })
-    .on("end", function (result) {
+    var query = client.query( q );
+    query.then(function(result, s) {
       console.log("log: do delete row count =", result.rowCount , "\n");
       callback(null, result);
-    });
+    }, callback);
   } else {
     callback();
   }
@@ -228,19 +249,12 @@ doUpdateTable = function(table, data, callback) {
   //console.log("log: query :",q); //query is parameterized by default
 
   var query = client.query( q );
-  query.on("row", function (row, result) {
-    result.addRow(row);
-  });    
-  query.on("error", function (error) {
-    console.log("log: doUpdateTable query error " , error , "\n");
-    callback(error);
-  });
-  query.on("end", function (result) {
-    if( result ) {
+    query.then(function(result, s) {
+      if( result ) {
       console.log("log: doUpdateTable query end Responded with ", result.rowCount);
-    }
-    callback(null, result);
-  });
+        }
+        callback(null, result);
+    }, callback);
 };
 
 module.exports = doRecord;

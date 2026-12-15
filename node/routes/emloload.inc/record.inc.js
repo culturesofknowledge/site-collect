@@ -171,51 +171,57 @@ doUpsertTable = function(table, data, callback) {
 
 doInsertTable = function(table, data, callback) {
 
-    // If we're about to create a manifestation we have to update
-    // the work id, so nest the insert into a get query that establishes
-    // the real primary key of the work
-    if(data.upload_id && data.iwork_id) {
-        const collect_work_id_query = {
-              text: 'SELECT id FROM cofk_collect_work WHERE upload_id=$1 AND iwork_id=$2',
-              values: [data.upload_id, data.iwork_id],
-              }
+  function insertRow() {
+    var q = table
+      .insert(data)
+      .returning(table.star())
+      .toQuery();
 
-        const res = client.query(collect_work_id_query).then(function(collect_work){
-        if (collect_work.rows.length < 1) {
-          return callback(new Error('No cofk_collect_work row for upload_id ' + data.upload_id + ', iwork_id ' + data.iwork_id));
-        }
-        data.iwork_id = collect_work.rows[0].id;
+    //console.log("\nlog: query :",q);
 
-        var q = table
-          .insert(data)
-          .returning(table.star())
-          .toQuery();
+    client.query( q ).then(function(result) {
+      callback(null, result);
+    }, callback);
+  }
 
-        //console.log("\nlog: query :",q);
+  // Only manifestations refer to other collect rows. Works also have an iwork_id,
+  // but it's their own number and there is no row to look up yet.
+  if (table._name !== 'cofk_collect_manifestation') {
+    return insertRow();
+  }
 
-        var query = client.query( q );
-        query.then(function(result, s) {
-          callback(null, result);
-        }, callback);
+  // site-edit-2 links rows by primary key, so swap our ids for the keys of the
+  // work and repository in this upload.
+  doFindCollectRowId('cofk_collect_work', 'iwork_id', data.upload_id, data.iwork_id, function(err, workRowId) {
+    if (err) { return callback(err); }
+    data.iwork_id = workRowId;
 
-        }, callback);
+    if (data.repository_id === undefined || data.repository_id === null || data.repository_id === "") {
+      data.repository_id = null;
+      return insertRow();
     }
-    else {
-        var q = table
-          .insert(data)
-          .returning(table.star())
-          .toQuery();
 
-        //console.log("\nlog: query :",q);
-
-        var query = client.query( q );
-        query.then(function(result, s) {
-          callback(null, result);
-        }, callback);
-
-    }
+    doFindCollectRowId('cofk_collect_institution', 'institution_id', data.upload_id, data.repository_id, function(err, repositoryRowId) {
+      if (err) { return callback(err); }
+      data.repository_id = repositoryRowId;
+      insertRow();
+    });
+  });
 
 };
+
+// Find the primary key of a collect row from its id within an upload
+function doFindCollectRowId(tableName, idField, uploadId, id, callback) {
+  client.query({
+    text: 'SELECT id FROM ' + tableName + ' WHERE upload_id=$1 AND ' + idField + '=$2',
+    values: [uploadId, id]
+  }).then(function(result) {
+    if (result.rows.length < 1) {
+      return callback(new Error('No ' + tableName + ' row for upload_id ' + uploadId + ', ' + idField + ' ' + id));
+    }
+    callback(null, result.rows[0].id);
+  }, callback);
+}
 
 doDeleteTable = function(table, data, callback) {
 

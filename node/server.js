@@ -72,6 +72,9 @@ var emloload     = require('./routes/emloload');
 var api     = require('./routes/api');
 
 // REGISTER OUR ROUTES -------------------------------
+// Everything below needs a logged-in user (static files above don't)
+app.use( require('./lib/user-helper').requireLogin );
+
 app.use('/'             , user);
 app.use('/user'         , user);
 app.use('/work'         , work);

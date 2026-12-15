@@ -59,7 +59,7 @@ router.route('/uploads')
     'upload_name upload_username upload_status total_works works_accepted works_rejected uploader_email upload_description upload_timestamp',    
     function(err, uploads) {
       if (err)
-        res.send(err);
+        return res.send(err);
       res.json({ data :uploads});
     }
   );
@@ -77,14 +77,14 @@ router.route('/uploads/:upload_name')
     req.params.upload_name,
     function(err, upload) {
       if (err)
-        res.send(err);
+        return res.send(err);
       res.json(upload);
     }
   );
 })
 
 // update the upload with this id
-.put(function(req, res) {
+.put(function(req, res, next) {
   console.log("log: Put(3) Request for Data Table made with data: ", req.params, req.body);
   var obj = req.body.data;
   obj.updated = new Date();
@@ -94,7 +94,7 @@ router.route('/uploads/:upload_name')
     { $set: obj },
     { new: true },
     function(err, obj) {
-      if (err) next(err);
+      if (err) { return next(err); }
       res.json({ "message": 'Upload updated!', "result" :200, "row" : obj});
     }
   );
@@ -107,8 +107,7 @@ router.route('/uploads/:upload_name')
         { _id: { "$in" : ids } },
         function(err, upload) {
             if (err) {
-                res.send(err);
-                res.json({ error: err });
+                return res.send(err);
             }
             else
                 res.json({ message: 'Successfully deleted' });

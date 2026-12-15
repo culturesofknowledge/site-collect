@@ -51,17 +51,10 @@ var doSearchPGPeople = function(req, res, callbackDone){
 		" ORDER by foaf_name" +
 		" LIMIT 100";
 
-	client.query( q , b)
+	client.query( q , b).then(function (result) {
+		client.end();
 
-		.on("error", function (error) {
-			//console.error( "Error in doSearchPG: " + error );
-			//callbackDone([]);
-			res.status(500).send('Service down.');
-			client.end();
-		})
-
-		.on("row", function (row, result) {
-
+		callbackDone(result.rows.map(function (row) {
 			var person = {
 				name: row.foaf_name,
 				id: row.iperson_id,
@@ -78,13 +71,13 @@ var doSearchPGPeople = function(req, res, callbackDone){
 				person.fl = row.flourished_year;
 			}
 
-			result.addRow( person );
-		})
-
-		.on("end", function (result) {
-			callbackDone(result.rows);
-			client.end();
-		});
+			return person;
+		}));
+	}, function (error) {
+		console.error( "Error in doSearchPGPeople: " + error );
+		client.end();
+		res.status(500).send('Service down.');
+	});
 };
 
 // Search Local Person
@@ -169,14 +162,10 @@ var doSearchPGPlace = function(req, res, callback) {
 		" ORDER by location_name" +
 		" LIMIT 100";
 
-	client.query( q , ['%'+req.params.search+'%'] )
+	client.query( q , ['%'+req.params.search+'%'] ).then(function (result) {
+		client.end();
 
-		.on("error", function (error) {
-			console.log( "Error in doSearchPlace: " + error );
-			res.status(500).send('Service down.');
-		})
-
-		.on("row", function (row, result) {
+		callback(result.rows.map(function (row) {
 			var place = {
 				id: row.location_id,
 				loc: row.location_name,
@@ -190,13 +179,13 @@ var doSearchPGPlace = function(req, res, callback) {
 				place.long = row.longitude;
 			}
 
-			result.addRow(place);
-		})
-
-		.on("end", function (result) {
-			callback(result.rows);
-			client.end();
-		});
+			return place;
+		}));
+	}, function (error) {
+		console.error( "Error in doSearchPGPlace: " + error );
+		client.end();
+		res.status(500).send('Service down.');
+	});
 };
 
 // Search Local Place

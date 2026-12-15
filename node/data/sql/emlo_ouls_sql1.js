@@ -344,6 +344,9 @@ exports.cofk_collect_person = sql.define({
 		{ name: 'flourished2_year' },
 		{ name: 'flourished2_month' },
 		{ name: 'flourished2_day' },
+		{ name: 'flourished_inferred' },
+		{ name: 'flourished_uncertain' },
+		{ name: 'flourished_approx' },
 		{ name: 'notes_on_person' },
 		{ name: 'editors_notes' },
 		{ name: 'upload_name' },
@@ -465,7 +468,8 @@ exports.cofk_collect_upload = sql.define({
 		{ name: 'works_rejected' },
 		{ name: 'uploader_email' },
 		{ name: '_id' },
-		{ name: 'upload_name' }
+		{ name: 'upload_name' },
+		{ name: 'upload_type' }
 	]
 });
 

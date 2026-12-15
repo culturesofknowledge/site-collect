@@ -171,24 +171,57 @@ doUpsertTable = function(table, data, callback) {
 
 doInsertTable = function(table, data, callback) {
 
-  var q = table
-  .insert(data)
-  .returning(table.star())
-  .toQuery();
+  function insertRow() {
+    var q = table
+      .insert(data)
+      .returning(table.star())
+      .toQuery();
 
-  //console.log("\nlog: query :",q);
+    //console.log("\nlog: query :",q);
 
-  client.query( q )
-  .on('row', function (row, result) {
-  })
-  .on("error", function (error) {
-    console.log("log: do insert row " , error , "\n");
-    callback(error);
-  })
-  .on("end", function (result) {
-    callback(null, result);
+    client.query( q ).then(function(result) {
+      callback(null, result);
+    }, callback);
+  }
+
+  // Only manifestations refer to other collect rows. Works also have an iwork_id,
+  // but it's their own number and there is no row to look up yet.
+  if (table._name !== 'cofk_collect_manifestation') {
+    return insertRow();
+  }
+
+  // site-edit-2 links rows by primary key, so swap our ids for the keys of the
+  // work and repository in this upload.
+  doFindCollectRowId('cofk_collect_work', 'iwork_id', data.upload_id, data.iwork_id, function(err, workRowId) {
+    if (err) { return callback(err); }
+    data.iwork_id = workRowId;
+
+    if (data.repository_id === undefined || data.repository_id === null || data.repository_id === "") {
+      data.repository_id = null;
+      return insertRow();
+    }
+
+    doFindCollectRowId('cofk_collect_institution', 'institution_id', data.upload_id, data.repository_id, function(err, repositoryRowId) {
+      if (err) { return callback(err); }
+      data.repository_id = repositoryRowId;
+      insertRow();
+    });
   });
+
 };
+
+// Find the primary key of a collect row from its id within an upload
+function doFindCollectRowId(tableName, idField, uploadId, id, callback) {
+  client.query({
+    text: 'SELECT id FROM ' + tableName + ' WHERE upload_id=$1 AND ' + idField + '=$2',
+    values: [uploadId, id]
+  }).then(function(result) {
+    if (result.rows.length < 1) {
+      return callback(new Error('No ' + tableName + ' row for upload_id ' + uploadId + ', ' + idField + ' ' + id));
+    }
+    callback(null, result.rows[0].id);
+  }, callback);
+}
 
 doDeleteTable = function(table, data, callback) {
 
@@ -201,17 +234,11 @@ doDeleteTable = function(table, data, callback) {
 
     //console.log("log: query :",q);
 
-    client.query( q )
-    .on('row', function (row, result) {
-    })
-    .on("error", function (error) {
-      console.log("log: do delete row " , error , "\n");
-      callback(error);
-    })
-    .on("end", function (result) {
+    var query = client.query( q );
+    query.then(function(result, s) {
       console.log("log: do delete row count =", result.rowCount , "\n");
       callback(null, result);
-    });
+    }, callback);
   } else {
     callback();
   }
@@ -228,19 +255,12 @@ doUpdateTable = function(table, data, callback) {
   //console.log("log: query :",q); //query is parameterized by default
 
   var query = client.query( q );
-  query.on("row", function (row, result) {
-    result.addRow(row);
-  });    
-  query.on("error", function (error) {
-    console.log("log: doUpdateTable query error " , error , "\n");
-    callback(error);
-  });
-  query.on("end", function (result) {
-    if( result ) {
+    query.then(function(result, s) {
+      if( result ) {
       console.log("log: doUpdateTable query end Responded with ", result.rowCount);
-    }
-    callback(null, result);
-  });
+        }
+        callback(null, result);
+    }, callback);
 };
 
 module.exports = doRecord;

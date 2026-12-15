@@ -17,7 +17,7 @@ doWorkRecord = function(data, callback) {
         doFindWork(
           locals, 
           function(err, records) {
-            if (err) { callback(err); }
+            if (err) { return callback(err); }
             console.log("doWorkRecord -3");
             locals.works = records;
             console.log("doWorkRecord -4 works count -> ",locals.works.length);
@@ -31,7 +31,7 @@ doWorkRecord = function(data, callback) {
         doProcessWorks(
           locals, 
           function(err, result) {
-            if (err) { callback(err); }
+            if (err) { return callback(err); }
             locals.result = result;
             console.log("doProcessWorks -2");
             callback();
@@ -40,7 +40,7 @@ doWorkRecord = function(data, callback) {
       }
     ],
     function(err) {
-      if (err) { callback(err); }
+      if (err) { return callback(err); }
       console.log('doWorkRecord done\n');  
       callback();
     }
@@ -63,7 +63,7 @@ global.doFindWork = function(data, callback) {
   .populate('place_mentioned', 'location_name location_id union_location_id _id')
   .populate('upload_uuid', 'upload_name _id')
   .exec(function(err, records) {
-      if (err) { callback(err) }
+      if (err) { return callback(err) }
       console.log("doFindWork -2 count -> ",records.length);
       callback(null, records);
   });
@@ -147,80 +147,46 @@ global.doProcessWorks = function(data, callbackReturn) {
     data.works,
     function(item, callbackComplete) {
 
-        async.series( [
-            function ( callbackDone ) {
-                console.log("doWorkMapping -0 ", (item) ? item.iwork_id : "no work" );
-                locals.itemWork = item;
-                doProcessItems(
-                    locals,
-                    function (err /*, records*/) {
-                        if (err) {
-                            callbackDone(err);
-                        }
-                        console.log("doWorkMapping -1 ", locals.itemWork.iwork_id);
-                        //locals.records = records;
-                        callbackDone();
-                    }
-                );
-            },
-            function( callbackDone ) {
+        const collect_work_id_query = {
+          text: 'SELECT id FROM cofk_collect_work WHERE upload_id=$1 AND iwork_id=$2',
+          values: [data.pgUploadId, item.iwork_id],
+          }
 
-                // data.pgUploadId item.iwork_id
-                createWorkSummaryEntry( data.pgUploadId, item.iwork_id, function( err ) {
-                    callbackDone( err );
-                } );
+        const res = client.query(collect_work_id_query).then(function(collect_work){
+            if (collect_work.rows.length < 1) {
+                return callbackComplete(new Error('No cofk_collect_work row for upload_id ' + data.pgUploadId + ', iwork_id ' + item.iwork_id));
             }
-        ],
-        function( err ) {
-            callbackComplete( err )
-        });
+            item.iwork_id = collect_work.rows[0].id;
+
+            async.series( [
+                function ( callbackDone ) {
+                    console.log("doWorkMapping -0 ", (item) ? item.iwork_id : "no work" );
+                    locals.itemWork = item;
+                    doProcessItems(
+                        locals,
+                        function (err /*, records*/) {
+                            if (err) {
+                                return callbackDone(err);
+                            }
+                            console.log("doWorkMapping -1 ", locals.itemWork.iwork_id);
+                            //locals.records = records;
+                            callbackDone();
+                        }
+                    );
+                }
+            ],
+            function( err ) {
+                callbackComplete( err )
+            });
+        }, callbackComplete);
     },
     function(err) {
-      if (err) { callbackReturn(err); }
+      if (err) { return callbackReturn(err); }
       
       console.log('doProcessWorks(for authors addressees mentioned-) \n');
 	    callbackReturn();
     }
   );  
-};
-
-global.createWorkSummaryEntry = function( uploadId, iwork_id, callbackComplete ) {
-	/*
-	    Add an entry to the work summary
-
-	    this is so the export in collect works.
-	*/
-
-	console.log( "createWorkSummaryEntry : ", uploadId, iwork_id );
-
-	var table = mm.cofk_collect_work_summary;
-
-	var qSelect = table.select(table.upload_id)
-		.from(table)
-		.where(table.upload_id.equals( uploadId ))
-		.and(table.work_id_in_tool.equals(iwork_id))
-		.toQuery();
-
-	client.query( qSelect, function( error, results ) {
-		if( !results || results.length == 0 ) {
-
-			var q = table
-				.insert(
-					table.upload_id.value( uploadId ),
-					table.work_id_in_tool.value(iwork_id)
-				)
-				.toQuery();
-
-			client.query( q, function( error ) {
-				callbackComplete(error);
-			});
-		}
-
-		callbackComplete();
-	})
-
-
-
 };
 
 global.doProcessItems = function(data, callbackReturn) {
@@ -253,7 +219,7 @@ global.doProcessItems = function(data, callbackReturn) {
                   doProcessItemRows( data, function(err, data) {
                     if (err) {
                       console.log('Ahh! An -----1 Error!');
-                      callback(err);
+                      return callback(err);
                     }
                     callback(null, data);
                   });
@@ -292,7 +258,9 @@ global.workClearLinks = function( table, uploadId, iWorkId, callReturn ) {
         client.query( q , function( error, result ) {
 	        if( error ) {
 		        console.log( "ERROR: ", q, uploadId, iWorkId );
+		        return callReturn( error );
 	        }
+	        console.log('CLEARING: ', table._name, result.rowCount)
 
             callReturn( error, result );
         });
@@ -321,7 +289,7 @@ global.doProcessItemRows = function(data, callbackReturn) {
         function(err, data) {
           if (err) {
             console.log('Ahh! An -----0 Error!');
-            callback(err);
+            return callback(err);
           }
           callback(null, data);
         }
@@ -364,13 +332,13 @@ global.doWorkUpsertTable = function(table, data, callback) {
   .toQuery();
 
   client.query( q , function(error, result) {
-    if(error) { callback(error); }
+    if(error) { return callback(error); }
 
     if (result.rows.length < 1) {
       doWorkInsertTable(table, data, function(err, data) {
         if (err) {
           console.log('Ahh! An Insert Error!');
-          callback(err);
+          return callback(err);
         }
         callback(null, data);
       });
@@ -379,7 +347,7 @@ global.doWorkUpsertTable = function(table, data, callback) {
       doWorkUpdateTable(table, data, function(err, data) {
         if (err) {
           console.log('Ahh! An Update Error!');
-          callback(err);
+          return callback(err);
         }
         callback(null, data);
       });
@@ -388,21 +356,54 @@ global.doWorkUpsertTable = function(table, data, callback) {
 };
 
 global.doWorkInsertTable = function(table, data, callback) {
+   function insertData(insertTable, insertData, insertCallback)   {
+        var q = insertTable
+            .insert(insertData)
+            .returning(table.star())
+            .toQuery();
+        console.log(data);
+        var query = client.query( q );
 
-  var q = table
-  .insert(data)
-  .returning(table.star())
-  .toQuery();
+        query.then(function(result, s) {
+            insertCallback(null, result);
+        }, insertCallback);
+    }
 
-  client.query( q )
-  .on('row', function (row) {})
-  .on("error", function (error) {
-    console.log("\ndoWorkInsertTable do insert error " , error , "\n");
-    callback(error);
-  })
-  .on("end", function (result) {
-    callback(null, result);
-  });
+    if(data.iperson_id) {
+        const collect_person_id_query = {
+          text: 'SELECT id FROM cofk_collect_person WHERE upload_id=$1 AND iperson_id=$2',
+          values: [data.upload_id, data.iperson_id],
+        }
+
+        const res2 = client.query(collect_person_id_query).then(function(collect_person)    {
+            if(collect_person.rows.length)  {
+                data.iperson_id = collect_person.rows[0].id;
+            }
+
+            insertData(table, data, callback);
+
+        }, callback);
+    }
+    else if(data.location_id)   {
+        const collect_location_id_query = {
+          text: 'SELECT id FROM cofk_collect_location WHERE upload_id=$1 AND location_id=$2',
+          values: [data.upload_id, data.location_id],
+        }
+
+        const res2 = client.query(collect_location_id_query).then(function(collect_location)    {
+
+            if(collect_location.rows.length)  {
+                data.location_id = collect_location.rows[0].id;
+            }
+
+            insertData(table, data, callback);
+
+        }, callback);
+    }
+    else {
+        insertData(table, data, callback);
+    }
+
 };
 
 global.doWorkUpdateTable = function(table, data, callback) {
@@ -415,18 +416,12 @@ global.doWorkUpdateTable = function(table, data, callback) {
   .toQuery(); 
   console.log("\nquery :",q); //query is parameterized by default
   var query = client.query( q );
-  query.on("row", function (row, result) {
-    result.addRow(row);
-  });    
-  query.on("error", function (error) {
-    console.log("\ndoWorkUpdateTable query error " , error , "\n");
-    callback(error);
-  });
-  query.on("end", function (result) {
-    console.log("\ndoWorkUpdateTable query end Responded with " 
-    , result.command, " rowCount ", result.rowCount , "\n");
-    callback(null, result);
-  });
+
+    query.then(function(result, s) {
+        console.log("\ndoWorkUpdateTable query end Responded with "
+        , result.command, " rowCount ", result.rowCount , "\n");
+      callback(null, result);
+    }, callback);
 };
 
 module.exports = doWorkRecord;

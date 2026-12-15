@@ -303,6 +303,8 @@ function doinsertUpload(data, callback) {
 
   var pgUploadId;
   if (data.result.rows < 1) { // i.e. equal to zero...!?
+    // Required by site-edit-2 and has no database default. Uploads from here are always works.
+    obj.upload_type = 'work';
     console.log('upload for insert \n',obj);  
     q = cofk_collect_upload
     .insert(obj)
@@ -360,7 +362,7 @@ global.processUpload = function(data, callback) {
     "pTable"     : mm.cofk_union_person,
     "person_id"  : "person_id",
     "pgGetId"    : doGetPersonId,
-    "pgMap"      : doPgSqlMap
+    "pgMap"      : doPgPersonSqlMap
   };
   mappings["Work"] = {
     "collection" : Work,
@@ -451,6 +453,25 @@ global.doPgSqlMap = function( table, data ) {
       }
     }
   }
+
+  return obj;
+};
+
+// Required by site-edit-2 and have no database default. The collect tool doesn't record them.
+var personFlourishedFlags = [
+  "flourished_inferred",
+  "flourished_uncertain",
+  "flourished_approx"
+];
+
+global.doPgPersonSqlMap = function(table, data) {
+  var obj = doPgSqlMap(table, data);
+
+  personFlourishedFlags.forEach(function(name) {
+    if (obj[name] === undefined || obj[name] === null) {
+      obj[name] = 0;
+    }
+  });
 
   return obj;
 };
